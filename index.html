@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Gorilla Forsaken 2D</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    body { margin: 0; overflow: hidden; background: #11131a; font-family: sans-serif; color: white; touch-action: none; }
+    canvas { display: block; }
+    #hud { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; justify-content: space-between; pointer-events: none; text-shadow: 2px 2px 4px #000; }
+    .badge { background: rgba(18, 22, 33, 0.85); border: 2px solid #3a425c; padding: 8px 12px; border-radius: 10px; font-size: 13px; font-weight: bold; }
+    #staminaWrap { width: 130px; height: 9px; background: #222; border-radius: 5px; margin-top: 5px; overflow: hidden; border: 1px solid #555; }
+    #staminaBar { width: 100%; height: 100%; background: #38bdf8; }
+    #joyZone { position: absolute; bottom: 25px; left: 25px; width: 125px; height: 125px; border-radius: 50%; background: rgba(255,255,255,0.1); border: 2px solid rgba(255,255,255,0.25); }
+    #joyKnob { position: absolute; top: 37px; left: 37px; width: 50px; height: 50px; border-radius: 50%; background: rgba(255,255,255,0.5); pointer-events: none; }
+    .btns { position: absolute; bottom: 28px; right: 22px; display: flex; gap: 14px; }
+    .btn { width: 72px; height: 72px; border-radius: 50%; border: 3px solid rgba(255,255,255,0.4); background: rgba(239,68,68,0.75); color: white; font-weight: bold; font-size: 12px; display: flex; align-items: center; justify-content: center; text-align: center; }
+    #dashBtn { background: rgba(56,189,248,0.75); }
+    .btn:active { transform: scale(0.92); }
+    #banner { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(15,18,28,0.94); border: 3px solid #facc15; padding: 24px 36px; border-radius: 16px; text-align: center; display: none; z-index: 10; }
+  </style>
+</head>
+<body>
+
+<div id="hud">
+  <div class="badge">
+    <div id="mapText" style="color:#38bdf8">MAP: ...</div>
+    <div id="modeText" style="color:#facc15">MODE: ...</div>
+    <div id="roleText" style="color:#4ade80; font-size:15px">ROLE: ...</div>
+    <div id="buffText" style="color:#f472b6; font-size:12px">HP: 1 | KEY: NO</div>
+    <div id="staminaWrap"><div id="staminaBar"></div></div>
+  </div>
+  <div class="badge" style="text-align:right">
+    <div id="timerText">TIME: 3:00</div>
+    <div id="genText">GENS: 0 / 3</div>
+    <div id="aliveText">SURVIVORS: 8</div>
+  </div>
+</div>
+
+<div id="banner"><h2 id="bTitle" style="margin:0 0 8px">ROUND OVER</h2><p id="bSub" style="margin:0;color:#cbd5e1">Next match...</p></div>
+<div id="joyZone"><div id="joyKnob"></div></div>
+<div class="btns">
+  <div class="btn" id="dashBtn">PUSH /<br>DASH</div>
+  <div class="btn" id="actBtn">FIX /<br>USE</div>
+</div>
+<canvas id="game"></canvas>
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const resize = () => { canvas.width = window.innerWidth; canvas.height = window.innerHeight; };
+window.addEventListener('resize', resize); resize();
+
+const COLORS = ['#22c55e','#3b82f6','#ef4444','#eab308','#a855f7','#f97316','#06b6d4','#ec4899','#84cc16'];
+const HATS = ['none', 'miner', 'tophat', 'spiderman', 'cap'];
+const MODES = ['ONE MONSTER', 'TWO MONSTERS', 'INFECTION', 'SHAPESHIFTER'];
+
+const MAPS = [
+  {
+    name: 'BACKROOMS', timer: 180, bg: '#78622b', wallColor: '#9c9665',
+    spawn: { x: 110, y: 140 },
+    walls: [
+      {x:0,y:0,w:1600,h:35},{x:0,y:965,w:1600,h:35},{x:0,y:0,w:35,h:1000},{x:1565,y:0,w:35,h:1000},
+      {x:35,y:240,w:310,h:650},{x:520,y:210,w:820,h:180},{x:520,y:560,w:820,h:200}
+    ],
+    gens: [{x:1260,y:105},{x:120,y:910},{x:1430,y:910}],
+    pond: null, items: [], lockedDoor: null
+  },
+  {
+    name: 'FOREST', timer: 110, bg: '#1e5415', wallColor: '#6e4e37',
+    spawn: { x: 170, y: 170 },
+    walls: [
+      {x:0,y:0,w:1600,h:30},{x:0,y:970,w:1600,h:30},{x:0,y:0,w:30,h:1000},{x:1570,y:0,w:30,h:1000},
+      {x:360,y:180,w:45,h:90},{x:150,y:450,w:45,h:90},{x:530,y:470,w:45,h:90},
+      {x:290,y:760,w:45,h:90},{x:650,y:790,w:45,h:90},{x:980,y:240,w:45,h:90},{x:1220,y:210,w:45,h:90}
+    ],
+    gens: [], pond: { x: 1210, y: 740, rx: 270, ry: 140 }, items: [], lockedDoor: null
+  },
+  {
+    name: 'FACILITY', timer: 240, bg: '#737573', wallColor: '#8c8f8c',
+    spawn: { x: 110, y: 880 },
+    walls: [
+      {x:0,y:0,w:1600,h:35},{x:0,y:965,w:1600,h:35},{x:0,y:0,w:35,h:1000},{x:1565,y:0,w:35,h:1000},
+      {x:960,y:35,w:35,h:360},{x:960,y:360,w:260,h:35},{x:1380,y:360,w:185,h:35},
+      {x:1020,y:85,w:110,h:75},
+      {x:110,y:340,w:170,h:28},{x:182,y:368,w:26,h:85},
+      {x:380,y:340,w:170,h:28},{x:452,y:368,w:26,h:85},
+      {x:670,y:340,w:170,h:28},{x:742,y:368,w:26,h:85},
+      {x:500,y:790,w:25,h:175},{x:780,y:790,w:25,h:175},{x:500,y:790,w:90,h:25},{x:715,y:790,w:90,h:25}
+    ],
+    gens: [], pond: null,
+    lockedDoor: { x: 590, y: 790, w: 125, h: 25, open: false },
+    items: [
+      { type: 'key', x: 1180, y: 185, taken: false },
+      { type: 'medkit', x: 580, y: 900, taken: false },
+      { type: 'soda', x: 700, y: 900, taken: false }
+    ]
+  },
+  {
+    name: 'SCHOOL', timer: 180, bg: '#b59d79', wallColor: '#ffffff',
+    spawn: { x: 180, y: 820 },
+    walls: [
+      {x:0,y:0,w:1600,h:30},{x:0,y:970,w:1600,h:30},{x:0,y:0,w:30,h:1000},{x:1570,y:0,w:30,h:1000},
+      {x:540,y:30,w:28,h:350},{x:30,y:352,w:230,h:28},{x:410,y:352,w:158,h:28},
+      {x:195,y:50,w:180,h:80},
+      {x:80,y:250,w:55,h:45},{x:185,y:250,w:55,h:45},{x:290,y:250,w:55,h:45},{x:395,y:250,w:55,h:45},
+      {x:780,y:285,w:180,h:28},{x:856,y:313,w:28,h:85},
+      {x:1060,y:285,w:180,h:28},{x:1136,y:313,w:28,h:85},
+      {x:1340,y:285,w:180,h:28},{x:1416,y:313,w:28,h:85},
+      {x:1080,y:780,w:490,h:190}
+    ],
+    gens: [{x:130,y:150},{x:950,y:110},{x:880,y:890}],
+    pond: null, items: [], lockedDoor: null
+  }
+];
+let game = { map: MAPS[0], mode: MODES[0], timer: 180, ents: [], gens: [], items: [], door: null, over: false };
+
+function startMatch() {
+  game.over = false;
+  document.getElementById('banner').style.display = 'none';
+  game.map = MAPS[Math.floor(Math.random() * MAPS.length)];
+  game.mode = MODES[Math.floor(Math.random() * MODES.length)];
+  game.timer = game.map.timer;
+  game.gens = game.map.gens.map(g => ({ ...g, prog: 0, fixed: false }));
+  game.items = game.map.items.map(i => ({ ...i }));
+  game.door = game.map.lockedDoor ? { ...game.map.lockedDoor } : null;
+
+  game.ents = Array.from({ length: 9 }, (_, i) => ({
+    id: i, isPlayer: i === 0,
+    x: game.map.spawn.x + (i % 3) * 45,
+    y: game.map.spawn.y + Math.floor(i / 3) * 45,
+    vx: 0, vy: 0, r: 24, ang: 0,
+    color: COLORS[i % COLORS.length],
+    hat: HATS[Math.floor(Math.random() * HATS.length)],
+    role: 'survivor', mType: i % 2 === 0 ? 1 : 2,
+    disguised: false, hp: 1, hasKey: false, speedBoost: 0,
+    stamina: 100, cd: 0, alive: true
+  }));
+
+  const p = game.ents[0];
+  if (game.mode === 'ONE MONSTER') {
+    game.ents[Math.floor(Math.random() * 9)].role = 'monster';
+  } else if (game.mode === 'TWO MONSTERS') {
+    if (Math.random() < 0.45) { p.role = 'monster'; game.ents[1].role = 'monster'; }
+    else { game.ents[1].role = 'monster'; game.ents[2].role = 'monster'; }
+  } else if (game.mode === 'INFECTION') {
+    game.ents[Math.floor(Math.random() * 9)].role = 'monster';
+  } else if (game.mode === 'SHAPESHIFTER') {
+    const s = game.ents[Math.floor(Math.random() * 9)];
+    s.role = 'monster'; s.disguised = true;
+  }
+  updateHUD();
+}
+
+function updateHUD() {
+  const p = game.ents[0];
+  document.getElementById('mapText').innerText = `MAP: ${game.map.name}`;
+  document.getElementById('modeText').innerText = `MODE: ${game.mode}`;
+  const rEl = document.getElementById('roleText');
+  rEl.innerText = p.role === 'monster' ? (game.mode === 'SHAPESHIFTER' ? 'ROLE: SHAPESHIFTER' : 'ROLE: MONSTER') : 'ROLE: SURVIVOR';
+  rEl.style.color = p.role === 'monster' ? '#f87171' : '#4ade80';
+  document.getElementById('actBtn').innerHTML = p.role === 'monster' ? (game.mode === 'SHAPESHIFTER' ? 'SHIFT /<br>TAG' : 'LUNGE /<br>TAG') : 'FIX /<br>USE';
+}
+
+const input = { x: 0, y: 0, act: false };
+const keys = {};
+window.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'Space') dash(game.ents[0]);
+  if (e.code === 'KeyE') { input.act = true; act(game.ents[0]); }
+});
+window.addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'KeyE') input.act = false; });
+
+const joyZone = document.getElementById('joyZone'), joyKnob = document.getElementById('joyKnob');
+let joyOn = false;
+joyZone.addEventListener('touchstart', e => { e.preventDefault(); joyOn = true; moveJoy(e.touches[0]); });
+joyZone.addEventListener('touchmove', e => { e.preventDefault(); if (joyOn) moveJoy(e.touches[0]); });
+joyZone.addEventListener('touchend', () => { joyOn = false; input.x = 0; input.y = 0; joyKnob.style.transform = 'translate(0,0)'; });
+function moveJoy(t) {
+  const r = joyZone.getBoundingClientRect();
+  let dx = t.clientX - (r.left + r.width / 2), dy = t.clientY - (r.top + r.height / 2);
+  const d = Math.hypot(dx, dy);
+  if (d > 42) { dx = (dx / d) * 42; dy = (dy / d) * 42; }
+  joyKnob.style.transform = `translate(${dx}px,${dy}px)`;
+  input.x = dx / 42; input.y = dy / 42;
+}
+document.getElementById('dashBtn').addEventListener('touchstart', e => { e.preventDefault(); dash(game.ents[0]); });
+document.getElementById('dashBtn').addEventListener('mousedown', () => dash(game.ents[0]));
+const actBtn = document.getElementById('actBtn');
+actBtn.addEventListener('touchstart', e => { e.preventDefault(); input.act = true; act(game.ents[0]); });
+actBtn.addEventListener('touchend', () => input.act = false);
+actBtn.addEventListener('mousedown', () => { input.act = true; act(game.ents[0]); });
+actBtn.addEventListener('mouseup', () => input.act = false);
+function activeWalls() {
+  return game.door && !game.door.open ? [...game.map.walls, game.door] : game.map.walls;
+}
+
+function dash(e) {
+  if (!e.alive || e.stamina < 25) return;
+  e.stamina -= 25;
+  const nearWall = activeWalls().some(w => e.x + 42 > w.x && e.x - 42 < w.x + w.w && e.y + 42 > w.y && e.y - 42 < w.y + w.h);
+  const pwr = nearWall ? 20 : 13;
+  e.vx += Math.cos(e.ang) * pwr; e.vy += Math.sin(e.ang) * pwr;
+}
+
+function act(e) {
+  if (!e.alive) return;
+  if (e.role === 'monster') {
+    if (game.mode === 'SHAPESHIFTER' && e.cd <= 0 && !closestSurv(e, 80)) {
+      e.disguised = !e.disguised; e.cd = 1; return;
+    }
+    if (e.cd <= 0) {
+      e.disguised = false; e.cd = 1.1;
+      e.vx += Math.cos(e.ang) * 11; e.vy += Math.sin(e.ang) * 11;
+      const v = closestSurv(e, 75);
+      if (v) {
+        if (game.mode === 'INFECTION') { v.role = 'monster'; if (v.isPlayer) updateHUD(); }
+        else { v.hp--; if (v.hp <= 0) v.alive = false; else { v.vx += Math.cos(e.ang) * 16; v.vy += Math.sin(e.ang) * 16; } }
+      }
+    }
+  } else if (game.door && !game.door.open && e.hasKey && Math.hypot(e.x - (game.door.x + 60), e.y - game.door.y) < 95) {
+    game.door.open = true; e.hasKey = false;
+  }
+}
+
+function closestSurv(m, max) {
+  let best = max, hit = null;
+  for (let o of game.ents) if (o.id !== m.id && o.alive && o.role === 'survivor') {
+    const d = Math.hypot(o.x - m.x, o.y - m.y);
+    if (d < best) { best = d; hit = o; }
+  }
+  return hit;
+}
+
+function update(dt) {
+  if (game.over) return;
+  game.timer -= dt;
+  if (game.timer <= 0) return endRound('SURVIVORS WIN!', 'Time ran out!');
+
+  let kx = (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0);
+  let ky = (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0) - (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0);
+  if (kx || ky) { const l = Math.hypot(kx, ky); input.x = kx / l; input.y = ky / l; }
+  else if (!joyOn) { input.x = 0; input.y = 0; }
+
+  for (let e of game.ents) {
+    if (!e.alive) continue;
+    if (e.cd > 0) e.cd -= dt;
+    if (e.speedBoost > 0) e.speedBoost -= dt;
+    e.stamina = Math.min(100, e.stamina + 16 * dt);
+    const spdCap = (e.role === 'monster' && !e.disguised ? 4.3 : 3.9) * (e.speedBoost > 0 ? 1.45 : 1);
+
+    if (e.isPlayer) {
+      if (Math.hypot(input.x, input.y) > 0.1) { e.vx += input.x * 0.9; e.vy += input.y * 0.9; e.ang = Math.atan2(input.y, input.x); }
+      if (e.role === 'survivor' && input.act) fixGen(e, dt);
+    } else if (e.role === 'monster') {
+      const t = closestSurv(e, 9999);
+      if (t) {
+        e.ang = Math.atan2(t.y - e.y, t.x - e.x);
+        e.vx += Math.cos(e.ang) * 0.85; e.vy += Math.sin(e.ang) * 0.85;
+        const d = Math.hypot(t.x - e.x, t.y - e.y);
+        if (game.mode === 'SHAPESHIFTER' && d > 135) e.disguised = true;
+        else if (d < 70) act(e);
+        if (d < 240 && e.stamina > 70 && Math.random() < 0.03) dash(e);
+      }
+    } else {
+      const threat = game.ents.find(m => m.alive && m.role === 'monster' && !m.disguised && Math.hypot(m.x - e.x, m.y - e.y) < 300);
+      if (threat) {
+        e.ang = Math.atan2(e.y - threat.y, e.x - threat.x);
+        e.vx += Math.cos(e.ang) * 0.9; e.vy += Math.sin(e.ang) * 0.9;
+        if (e.stamina > 45 && Math.random() < 0.04) dash(e);
+      } else {
+        const g = game.gens.find(x => !x.fixed);
+        if (g) {
+          if (Math.hypot(g.x - e.x, g.y - e.y) > 65) {
+            e.ang = Math.atan2(g.y - e.y, g.x - e.x);
+            e.vx += Math.cos(e.ang) * 0.75; e.vy += Math.sin(e.ang) * 0.75;
+          } else fixGen(e, dt);
+        }
+      }
+    }
+
+    e.x += e.vx; e.y += e.vy; e.vx *= 0.83; e.vy *= 0.83;
+    const s = Math.hypot(e.vx, e.vy);
+    if (s > spdCap && s < spdCap + 2) { e.vx = (e.vx / s) * spdCap; e.vy = (e.vy / s) * spdCap; }
+
+    for (let w of activeWalls()) {
+      const cx = Math.max(w.x, Math.min(e.x, w.x + w.w)), cy = Math.max(w.y, Math.min(e.y, w.y + w.h));
+      const dx = e.x - cx, dy = e.y - cy, d = Math.hypot(dx, dy);
+      if (d < e.r && d > 0) { e.x += (dx / d) * (e.r - d); e.y += (dy / d) * (e.r - d); }
+    }
+
+    if (game.map.pond) {
+      const p = game.map.pond;
+      if (((e.x - p.x) ** 2) / (p.rx ** 2) + ((e.y - p.y) ** 2) / (p.ry ** 2) < 0.88) e.alive = false;
+    }
+
+    if (e.role === 'survivor') {
+      for (let it of game.items) if (!it.taken && Math.hypot(it.x - e.x, it.y - e.y) < 42) {
+        it.taken = true;
+        if (it.type === 'key') e.hasKey = true;
+        if (it.type === 'medkit') e.hp = 2;
+        if (it.type === 'soda') e.speedBoost = 15;
+      }
+    }
+  }
+
+  const p = game.ents[0];
+  const aliveSurvs = game.ents.filter(x => x.alive && x.role === 'survivor').length;
+  const fixedGens = game.gens.filter(x => x.fixed).length;
+  const mins = Math.floor(Math.max(0, game.timer) / 60), secs = Math.floor(Math.max(0, game.timer) % 60);
+
+  document.getElementById('staminaBar').style.width = `${p.stamina}%`;
+  document.getElementById('timerText').innerText = `TIME: ${mins}:${secs < 10 ? '0' : ''}${secs}`;
+  document.getElementById('genText').innerText = game.gens.length ? `GENS: ${fixedGens} / ${game.gens.length}` : 'NO GENS (SURVIVE)';
+  document.getElementById('aliveText').innerText = `SURVIVORS: ${aliveSurvs}`;
+  document.getElementById('buffText').innerText = `HP: ${p.hp} | KEY: ${p.hasKey ? 'YES' : 'NO'}${p.speedBoost > 0 ? ' | SODA!' : ''}`;
+
+  if (aliveSurvs === 0) endRound('MONSTERS WIN!', 'All survivors eliminated!');
+  else if (game.gens.length > 0 && fixedGens === game.gens.length) endRound('SURVIVORS WIN!', 'All generators fixed!');
+}
+
+function fixGen(e, dt) {
+  for (let g of game.gens) if (!g.fixed && Math.hypot(g.x - e.x, g.y - e.y) < 85) {
+    g.prog += 15 * dt;
+    if (g.prog >= 100) { g.prog = 100; g.fixed = true; }
+  }
+}
+
+function endRound(t, s) {
+  game.over = true;
+  document.getElementById('bTitle').innerText = t;
+  document.getElementById('bSub').innerText = s + ' Next match in 3s...';
+  document.getElementById('banner').style.display = 'block';
+  setTimeout(startMatch, 3000);
+}
+function drawGorilla(e) {
+  ctx.save(); ctx.translate(e.x, e.y); ctx.rotate(e.ang + Math.PI / 2);
+  const isMon = e.role === 'monster' && !e.disguised;
+
+  if (!isMon) {
+    ctx.fillStyle = '#5c3a21'; ctx.strokeStyle = '#000'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.roundRect(-16, 8, 32, 16, 6); ctx.fill(); ctx.stroke();
+
+    const bodyCol = e.hat === 'spiderman' ? '#dc2626' : e.color;
+    ctx.fillStyle = bodyCol;
+    ctx.beginPath(); ctx.ellipse(-20, -8, 7, 16, -0.3, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(20, -8, 7, 16, 0.3, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, 20, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+    ctx.fillStyle = e.hat === 'spiderman' ? '#dc2626' : '#d6b48c';
+    ctx.beginPath(); ctx.ellipse(0, -8, 12, 8, 0, 0, Math.PI * 2); ctx.fill();
+
+    ctx.fillStyle = e.hat === 'spiderman' ? '#fff' : '#000';
+    ctx.beginPath(); ctx.arc(-5, -10, 3, 0, Math.PI * 2); ctx.arc(5, -10, 3, 0, Math.PI * 2); ctx.fill();
+
+    if (e.hat === 'miner') {
+      ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.arc(0, 0, 14, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fef08a'; ctx.fillRect(-5, -16, 10, 5);
+    } else if (e.hat === 'tophat') {
+      ctx.fillStyle = '#18181b'; ctx.beginPath(); ctx.arc(0, 2, 16, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 2, 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    } else if (e.hat === 'cap') {
+      ctx.fillStyle = '#2563eb'; ctx.beginPath(); ctx.arc(0, 0, 14, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillRect(-10, -17, 20, 6);
+    }
+  } else if (e.mType === 1) {
+    ctx.fillStyle = '#1f2937'; ctx.strokeStyle = '#000'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.ellipse(-22, -10, 7, 18, -0.4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(22, -10, 7, 18, 0.4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, 21, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(-6, -10, 4.5, 0, Math.PI * 2); ctx.arc(6, -10, 4.5, 0, Math.PI * 2); ctx.fill();
+  } else {
+    ctx.fillStyle = '#d1d5db'; ctx.strokeStyle = '#000'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(18, -18); ctx.lineTo(23, -38); ctx.lineTo(27, -18); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#27272a'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.ellipse(-21, -8, 7, 16, -0.3, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(21, -8, 7, 16, 0.3, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, 21, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.arc(-6, -10, 3.5, 0, Math.PI * 2); ctx.arc(6, -10, 3.5, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+
+  if (e.isPlayer) {
+    ctx.fillStyle = '#38bdf8'; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('YOU', e.x, e.y - 34);
+  }
+}
+function draw() {
+  const p = game.ents[0];
+  ctx.fillStyle = '#0b0d12'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.save(); ctx.translate(canvas.width / 2 - p.x, canvas.height / 2 - p.y);
+
+  ctx.fillStyle = game.map.bg; ctx.fillRect(0, 0, 1600, 1000);
+
+  if (game.map.pond) {
+    ctx.fillStyle = '#1c859c'; ctx.beginPath();
+    ctx.ellipse(game.map.pond.x, game.map.pond.y, game.map.pond.rx, game.map.pond.ry, 0, 0, Math.PI * 2); ctx.fill();
+  }
+
+  if (game.map.name === 'BACKROOMS') {
+    ctx.fillStyle = '#5c4028'; ctx.fillRect(35, 90, 26, 95);
+    ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.arc(52, 138, 6, 0, Math.PI * 2); ctx.fill();
+  } else if (game.map.name === 'FOREST') {
+    ctx.fillStyle = '#7c5d46'; ctx.fillRect(100, 90, 95, 70);
+    ctx.fillStyle = '#000'; ctx.fillRect(100, 75, 95, 22);
+  }
+
+  ctx.fillStyle = game.map.wallColor;
+  for (let w of game.map.walls) ctx.fillRect(w.x, w.y, w.w, w.h);
+
+  if (game.map.name === 'SCHOOL') {
+    ctx.fillStyle = '#14532d'; ctx.fillRect(202, 56, 166, 62);
+    ctx.fillStyle = '#3b3c54'; ctx.fillRect(1085, 785, 480, 180);
+  }
+  if (game.map.name === 'FACILITY') {
+    ctx.fillStyle = '#5c3a21'; ctx.fillRect(1020, 85, 110, 75);
+    ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.arc(1075, 108, 4, 0, Math.PI * 2); ctx.arc(1075, 140, 4, 0, Math.PI * 2); ctx.fill();
+  }
+  if (game.door && !game.door.open) {
+    ctx.fillStyle = '#78350f'; ctx.fillRect(game.door.x, game.door.y, game.door.w, game.door.h);
+    ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.arc(game.door.x + 62, game.door.y + 12, 6, 0, Math.PI * 2); ctx.fill();
+  }
+
+  for (let it of game.items) if (!it.taken) {
+    if (it.type === 'key') { ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.arc(it.x, it.y, 10, 0, Math.PI * 2); ctx.fill(); ctx.fillRect(it.x - 3, it.y + 8, 6, 16); }
+    if (it.type === 'medkit') { ctx.fillStyle = '#fff'; ctx.fillRect(it.x - 18, it.y - 14, 36, 28); ctx.fillStyle = '#22c55e'; ctx.fillRect(it.x - 10, it.y - 3, 20, 6); ctx.fillRect(it.x - 3, it.y - 10, 6, 20); }
+    if (it.type === 'soda') { ctx.fillStyle = '#ef4444'; ctx.fillRect(it.x - 10, it.y - 14, 20, 28); ctx.fillStyle = '#9ca3af'; ctx.fillRect(it.x - 5, it.y - 19, 10, 5); }
+  }
+
+  for (let g of game.gens) {
+    ctx.fillStyle = '#882936'; ctx.strokeStyle = '#000'; ctx.lineWidth = 3;
+    ctx.fillRect(g.x - 38, g.y - 28, 76, 56); ctx.strokeRect(g.x - 38, g.y - 28, 76, 56);
+    ctx.fillStyle = g.fixed ? '#22c55e' : '#52525b'; ctx.fillRect(g.x - 26, g.y - 21, 52, 10);
+    ctx.fillStyle = '#000'; ctx.fillRect(g.x - 24, g.y - 6, 48, 28);
+    const wireCols = ['#ef4444', '#ec4899', '#22c55e', '#3b82f6'];
+    wireCols.forEach((c, idx) => {
+      ctx.strokeStyle = c; ctx.lineWidth = 3; ctx.beginPath();
+      const wx = g.x - 16 + idx * 11;
+      if (g.fixed) { ctx.moveTo(wx, g.y - 5); ctx.lineTo(wx, g.y + 21); }
+      else { ctx.moveTo(wx, g.y - 5); ctx.lineTo(g.x + (1.5 - idx) * 11, g.y + 21); }
+      ctx.stroke();
+    });
+    if (!g.fixed && g.prog > 0) {
+      ctx.fillStyle = '#000'; ctx.fillRect(g.x - 35, g.y - 42, 70, 8);
+      ctx.fillStyle = '#facc15'; ctx.fillRect(g.x - 34, g.y - 41, 68 * (g.prog / 100), 6);
+    }
+  }
+
+  for (let e of game.ents) if (e.alive) drawGorilla(e);
+
+  if (game.map.name === 'FOREST') {
+    ctx.fillStyle = '#143d0e';
+    for (let w of game.map.walls) if (w.w === 45) {
+      ctx.beginPath(); ctx.arc(w.x + 22, w.y - 10, 52, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.1); last = now;
+  update(dt); draw(); requestAnimationFrame(loop);
+}
+startMatch(); requestAnimationFrame(loop);
+</script>
+</body>
+</html>
